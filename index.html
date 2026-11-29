@@ -320,7 +320,7 @@
 <section id="mine">
   <div class="wrap">
     <h2>My Offers &amp; Trades</h2>
-    <p class="sub">Your open offers, and trades you started. Accepting an offer moves it into escrow (simulated) until both sides confirm.</p>
+    <p class="sub">Your open offers, and trades you started. Accepting an offer moves it into escrow (simulated) until both sides confirm. The taker — whoever accepts an offer — pays a 0.3% trading fee in RPO when the trade completes.</p>
     <div class="panel">
       <h3>My open offers</h3>
       <div id="myOffers"></div>
@@ -340,7 +340,7 @@
     <div class="steps">
       <div class="step"><div class="num">1</div><h3>Connect your wallet</h3><p>MetaMask or Rabby for EVM, Phantom or Solflare for Solana. No sign-up, no email.</p></div>
       <div class="step"><div class="num">2</div><h3>Create or accept an offer</h3><p>Post your own price, or take the best offer in the book. The order book is the market.</p></div>
-      <div class="step"><div class="num">3</div><h3>Escrow, then release</h3><p>The seller's RPO is held in escrow while the USDT side confirms. Once both sides confirm, the trade completes and both sides are released.</p></div>
+      <div class="step"><div class="num">3</div><h3>Escrow, then release</h3><p>The seller's RPO is held in escrow while the USDT side confirms. Once both sides confirm, the trade completes and both sides are released. The taker pays a 0.3% fee in RPO on completion.</p></div>
     </div>
   </div>
 </section>
@@ -354,6 +354,7 @@
       <details><summary>Which wallets can I use?</summary><p>MetaMask or Rabby for EVM (BNB Chain), and Phantom, Solflare or MetaMask for Solana. Connect from the top bar.</p></details>
       <details><summary>What happens when I accept an offer?</summary><p>The offer moves into escrow and a trade is created. In the demo, either side can confirm receipt to complete it. With on-chain escrow, the RPO will be locked in a contract until the USDT side confirms, then released automatically.</p></details>
       <details><summary>Which pairs are listed?</summary><p>RPO / USDT only, for now. Crypto-only — no other pairs yet.</p></details>
+      <details><summary>What is the trading fee?</summary><p>The taker — whoever accepts an offer — pays a 0.3% fee when a trade completes. The fee is always paid in RPO, whether you buy or sell. Makers pay no fee.</p></details>
     </div>
   </div>
 </section>
@@ -393,6 +394,9 @@
   function fmt(n, d) {
     return Number(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
   }
+  var FEE_RATE = 0.003; // taker fee 0.3%, always paid in RPO
+  function takerFeeRpo(amount) { return amount * FEE_RATE; }
+  function fmtRpo(n) { return Number(Number(n).toFixed(4)).toLocaleString('en-US', { maximumFractionDigits: 4 }); }
   function shortAddr(addr) { return addr ? addr.slice(0, 6) + '...' + addr.slice(-4) : ''; }
 
   // ---- Wallet connect (EVM: MetaMask / Rabby on BNB Chain) ----
@@ -647,10 +651,13 @@
             var mySide = (t.taker.toLowerCase() === me.toLowerCase()) ? t.takerSide : (t.takerSide === 'buy' ? 'sell' : 'buy');
             var label = mySide === 'buy' ? 'Bought' : 'Sold';
             var other = (t.taker.toLowerCase() === me.toLowerCase()) ? t.maker : t.taker;
+            var isTaker = t.taker.toLowerCase() === me.toLowerCase();
+            var feeRpo = (typeof t.feeRpo === 'number') ? t.feeRpo : takerFeeRpo(t.amount);
+            var feeLine = isTaker ? '<br><span class="tinfo">' + (t.status === 'escrow' ? 'Fee on completion: ' : 'Fee paid: ') + fmtRpo(feeRpo) + ' RPO (0.3%)</span>' : '';
             var btn = t.status === 'escrow'
               ? ' <button class="btn btn-sm" data-complete="' + esc(t.id) + '">Confirm receipt &amp; complete</button>'
               : '';
-            return '<div class="trade-row"><span><b>' + label + '</b> ' + fmt(t.amount, 0) + ' RPO @ ' + fmt(t.price, 4) + ' USDT &nbsp;·&nbsp; ' + fmt(t.total, 2) + ' USDT<br><span class="tinfo">with ' + esc(shortAddr(other)) + ' · ' + new Date(t.createdAt).toLocaleString() + '</span></span><span><span class="pill ' + t.status + '">' + (t.status === 'escrow' ? 'In escrow' : 'Completed') + '</span>' + btn + '</span></div>';
+            return '<div class="trade-row"><span><b>' + label + '</b> ' + fmt(t.amount, 0) + ' RPO @ ' + fmt(t.price, 4) + ' USDT &nbsp;·&nbsp; ' + fmt(t.total, 2) + ' USDT<br><span class="tinfo">with ' + esc(shortAddr(other)) + ' · ' + new Date(t.createdAt).toLocaleString() + '</span>' + feeLine + '</span><span><span class="pill ' + t.status + '">' + (t.status === 'escrow' ? 'In escrow' : 'Completed') + '</span>' + btn + '</span></div>';
           }).join('')
         : '<p class="empty-note">No trades yet. Accept an offer in the order book to start one.</p>';
   }
@@ -716,13 +723,14 @@
         id: 't' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
         offerId: o.id, takerSide: takerSide, price: o.price, amount: o.amount,
         total: o.price * o.amount, maker: o.maker, taker: myAddr(),
+        feeRpo: takerFeeRpo(o.amount),
         status: 'escrow', createdAt: Date.now(), completedAt: 0
       });
       o.status = 'escrow';
       saveOffers(offers);
       saveTrades(trades);
       renderAll();
-      showToast('Offer accepted — trade is now in escrow (demo). Confirm receipt in My Trades to complete it.');
+      showToast('Offer accepted — trade is now in escrow (demo). Fee: ' + fmtRpo(takerFeeRpo(o.amount)) + ' RPO (0.3%). Confirm receipt in My Trades to complete it.');
       document.getElementById('mine').scrollIntoView({ behavior: 'smooth' });
       return;
     }
@@ -741,7 +749,7 @@
       saveTrades(trades2);
       saveOffers(offers2);
       renderAll();
-      showToast('Trade completed (demo). ' + fmt(t.amount, 0) + ' RPO @ ' + fmt(t.price, 4) + ' USDT.');
+      showToast('Trade completed (demo). ' + fmt(t.amount, 0) + ' RPO @ ' + fmt(t.price, 4) + ' USDT. Taker fee paid: ' + fmtRpo((typeof t.feeRpo === 'number') ? t.feeRpo : takerFeeRpo(t.amount)) + ' RPO (0.3%).');
       return;
     }
     var canc = e.target.closest('[data-cancel]');
